@@ -1,0 +1,120 @@
+/* ============================================================
+   Intro — illustrated figure holding a laptop.
+   Her head follows the cursor; scrolling zooms into the laptop screen,
+   which holds a live copy of the hero, until it becomes the page.
+   Only active when JS is running (html.js); otherwise hidden.
+   ============================================================ */
+
+.intro {
+  display: none;
+}
+
+html.js .intro {
+  display: block;
+  position: fixed;
+  inset: 0;
+  z-index: 1500;
+  overflow: hidden;
+  background: var(--paper);
+}
+
+/* once the visitor has zoomed into the page, the intro is removed for good */
+html.js.intro-over .intro {
+  display: none;
+}
+
+/* Copies of the site's paper texture (inside the intro and inside the laptop) */
+.intro .paper-bg {
+  position: absolute;
+  z-index: 0;
+}
+
+.intro__stage {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  animation: intro-rise 1s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+@keyframes intro-rise {
+  from { opacity: 0; transform: translateY(5%); }
+  to   { opacity: 1; transform: none; }
+}
+
+.intro__figure {
+  position: relative;
+  flex: none;
+  height: min(94vh, 135vw);
+  height: min(94svh, 135vw);
+  aspect-ratio: 1199 / 1312;
+  /* centre of the laptop screen in the artwork — the zoom target */
+  transform-origin: 52.294% 74.085%;
+}
+
+.intro__img,
+.intro__canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  user-select: none;
+  -webkit-user-drag: none;
+  pointer-events: none;
+}
+
+/* The WebGL canvas (head follows the cursor) replaces the still image once ready */
+.intro__canvas {
+  visibility: hidden;
+}
+
+.intro__figure.has-gl .intro__canvas {
+  visibility: visible;
+}
+
+.intro__figure.has-gl .intro__img {
+  visibility: hidden;
+}
+
+/* Laptop display area in the artwork: x 309–945, y 792–1152 of 1199×1312 */
+.intro__screen {
+  position: absolute;
+  left: 25.771%;
+  top: 60.366%;
+  width: 53.044%;
+  height: 27.439%;
+  overflow: hidden;
+  background: var(--paper);
+  border-radius: 0.6% / 1.1%;
+  box-shadow: inset 0 0 0 1px rgba(20, 14, 8, 0.35);
+}
+
+/* Viewport-sized copy of the first page, scaled down to fit the screen */
+.intro__backdrop,
+.intro__page {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  overflow: hidden;
+  transform-origin: 50% 50%;
+  pointer-events: none;
+  background: var(--paper);
+}
+
+.intro__page > *:not(.paper-bg) {
+  position: relative;
+  z-index: 1;
+}
+
+.intro__page > .site-nav {
+  position: relative;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .intro__stage {
+    animation: none;
+  }
+}
