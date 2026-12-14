@@ -116,6 +116,152 @@
     }
   }
 
+  /* ---- Experiences: a dotted trail is slowly drawn beside the dates as you scroll ---- */
+  const expRows = Array.from(document.querySelectorAll(".exp-row"));
+
+  if (expRows.length) {
+    const SVG_NS = "http://www.w3.org/2000/svg";
+    const STEM_CX = 12;
+    const DRAW_SPEED = 300; /* px per second the pen draws at, at most */
+    const ERASE_SPEED = 520; /* px per second it fades back at, at most */
+    const EASE_MS = 380; /* how softly the pen starts and settles */
+    const stillOnly = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    /* small seeded random, so each row keeps its own shape across resizes */
+    const seeded = (seed) => () => {
+      seed = (seed + 0x6d2b79f5) | 0;
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+
+    /* the trail runs mostly straight, with an irregular wobble here and there:
+       a handful of soft bumps of random place, side, size and length */
+    const makeBumps = (index) => {
+      const rnd = seeded(977 + index * 7919);
+      const bumps = [];
+      let y = 20 + rnd() * 50;
+      while (y < 3000) {
+        bumps.push({
+          y,
+          amp: (rnd() < 0.5 ? -1 : 1) * (3 + rnd() * 6.5),
+          spread: 14 + rnd() * 24
+        });
+        y += 45 + rnd() * 130;
+      }
+      return bumps;
+    };
+
+    const trails = expRows.map((row, index) => {
+      const svg = document.createElementNS(SVG_NS, "svg");
+      svg.setAttribute("class", "exp-row__stem");
+      svg.setAttribute("aria-hidden", "true");
+      svg.appendChild(document.createElementNS(SVG_NS, "path"));
+      row.appendChild(svg);
+      return { row, svg, bumps: makeBumps(index), drawn: 0, target: 0, height: 0, mid: 0 };
+    });
+
+    const offsetAt = (trail, y) =>
+      trail.bumps.reduce((x, b) => {
+        const d = (y - b.y) / b.spread;
+        return d > -3 && d < 3 ? x + b.amp * Math.exp(-d * d) : x;
+      }, 0);
+
+    const drawTrail = (trail) => {
+      const box = trail.svg.getBoundingClientRect();
+      if (!box.height) return;
+      const row = trail.row.getBoundingClientRect();
+      let d = "";
+      for (let y = 0; y <= box.height; y += 2) {
+        d += (y ? "L" : "M") + (STEM_CX + offsetAt(trail, y)).toFixed(2) + " " + y;
+      }
+      trail.svg.firstChild.setAttribute("d", d);
+      trail.height = box.height;
+      /* the row's marker sits on the trail, wherever the trail is at that height */
+      trail.mid = row.top + row.height / 2 - box.top;
+      trail.row.style.setProperty("--exp-dot-dx", offsetAt(trail, trail.mid).toFixed(2) + "px");
+    };
+
+    const byElement = new Map(trails.map((trail) => [trail.svg, trail]));
+    if ("ResizeObserver" in window) {
+      const watch = new ResizeObserver((entries) => entries.forEach((e) => drawTrail(byElement.get(e.target))));
+      trails.forEach((trail) => watch.observe(trail.svg));
+    } else {
+      window.addEventListener("resize", () => trails.forEach(drawTrail));
+    }
+    trails.forEach(drawTrail);
+
+    const paint = (trail) => {
+      trail.row.style.setProperty("--exp-fill", trail.drawn.toFixed(4));
+      trail.row.classList.toggle("is-reached", trail.drawn * trail.height >= trail.mid && trail.drawn > 0);
+    };
+
+    /* where the scroll says each trail should end (the "pen" sits a little below mid-screen) */
+    const readTargets = () => {
+      const pen = window.innerHeight * 0.6;
+      trails.forEach((trail) => {
+        const box = trail.svg.getBoundingClientRect();
+        trail.target = Math.min(1, Math.max(0, (pen - box.top) / Math.max(1, box.height)));
+      });
+    };
+
+    let running = false;
+    let last = 0;
+
+    /* the pen follows the scroll at its own unhurried pace, one row after another */
+    const step = (now) => {
+      const dt = Math.min(64, now - last);
+      last = now;
+      let busy = false;
+
+      trails.forEach((trail, i) => {
+        let goal = trail.target;
+        const before = trails[i - 1];
+        const after = trails[i + 1];
+        if (before && before.drawn < 0.999) goal = Math.min(goal, 0); /* wait for the row above */
+        if (after && after.drawn > 0.001) goal = Math.max(goal, 1); /* the row below fades first */
+
+        const gap = (goal - trail.drawn) * trail.height;
+        if (Math.abs(gap) < 0.4) {
+          if (trail.drawn !== goal) {
+            trail.drawn = goal;
+            paint(trail);
+          }
+          if (goal !== trail.target) busy = true;
+          return;
+        }
+        const limit = ((gap > 0 ? DRAW_SPEED : ERASE_SPEED) * dt) / 1000;
+        const eased = gap * (1 - Math.exp(-dt / EASE_MS));
+        const move = Math.sign(gap) * Math.min(Math.max(Math.abs(eased), limit * 0.45), limit, Math.abs(gap));
+        trail.drawn += move / Math.max(1, trail.height);
+        paint(trail);
+        busy = true;
+      });
+
+      if (busy) requestAnimationFrame(step);
+      else running = false;
+    };
+
+    const follow = () => {
+      readTargets();
+      if (stillOnly) {
+        trails.forEach((trail) => {
+          trail.drawn = trail.target;
+          paint(trail);
+        });
+        return;
+      }
+      if (running) return;
+      running = true;
+      last = performance.now();
+      requestAnimationFrame(step);
+    };
+
+    window.addEventListener("scroll", follow, { passive: true });
+    window.addEventListener("resize", follow);
+    follow();
+  }
+
   /* ---- Projects: pinned cards discovered while scrolling ---- */
   const pins = document.querySelectorAll(".proj-pin");
 

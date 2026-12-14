@@ -1151,26 +1151,86 @@ svg.sketchpad__art {
   border-top: none;
 }
 
-/* dotted stem running from the date down to the content, like a timeline tick */
-.exp-row::before {
-  content: "";
-  position: absolute;
-  top: 0.35em;
-  bottom: clamp(2rem, 4vw, 2.75rem);
-  left: calc(clamp(7rem, 14vw, 10rem) + (clamp(1.5rem, 3.5vw, 3rem) / 2));
-  border-left: 2px dotted rgba(33, 28, 20, 0.3);
+/* dotted timeline beside the dates: a wavy trail of black dots that only
+   appears as the visitor scrolls past (--exp-fill, 0…1, is set per row in
+   main.js, which also draws the wave); scrolling back up fades it out again. */
+.exp-row {
+  --exp-fill: 0;
+  --exp-stem-x: calc(clamp(7rem, 14vw, 10rem) + (clamp(1.5rem, 3.5vw, 3rem) / 2));
+  --exp-ink: #070504;
+  --exp-tip: 46px;
 }
 
+.exp-row svg.exp-row__stem {
+  position: absolute;
+  top: 0.35em;
+  left: var(--exp-stem-x);
+  width: 24px;
+  height: calc(100% - 0.35em - clamp(2rem, 4vw, 2.75rem));
+  transform: translateX(-50%);
+  overflow: visible;
+  pointer-events: none;
+  /* nothing below the scroll point; the last few dots fade in / out */
+  -webkit-mask: linear-gradient(
+    to bottom,
+    #000 calc(var(--exp-fill) * (100% + var(--exp-tip)) - var(--exp-tip)),
+    transparent calc(var(--exp-fill) * (100% + var(--exp-tip)))
+  );
+  mask: linear-gradient(
+    to bottom,
+    #000 calc(var(--exp-fill) * (100% + var(--exp-tip)) - var(--exp-tip)),
+    transparent calc(var(--exp-fill) * (100% + var(--exp-tip)))
+  );
+}
+
+.exp-row svg.exp-row__stem path {
+  fill: none;
+  stroke: var(--exp-ink);
+  stroke-width: 3.8;
+  stroke-linecap: round;
+  stroke-dasharray: 0.01 9;
+}
+
+/* the marker: absent until the trail reaches it, then it pops in black */
 .exp-row::after {
   content: "";
   position: absolute;
   top: 50%;
-  left: calc(clamp(7rem, 14vw, 10rem) + (clamp(1.5rem, 3.5vw, 3rem) / 2));
-  width: 9px;
-  height: 9px;
-  transform: translate(-50%, -50%);
+  left: calc(var(--exp-stem-x) + var(--exp-dot-dx, 0px));
+  width: 11px;
+  height: 11px;
+  transform: translate(-50%, -50%) scale(0);
   border-radius: 50%;
-  background: var(--graphite);
+  background: var(--exp-ink);
+  opacity: 0;
+  transition: opacity 0.4s ease, transform 0.4s cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+
+.exp-row.is-reached::after {
+  opacity: 1;
+  transform: translate(-50%, -50%) scale(1);
+}
+
+/* without JS: a plain straight dotted stem and a solid marker */
+html:not(.js) .exp-row::before {
+  content: "";
+  position: absolute;
+  top: 0.35em;
+  bottom: clamp(2rem, 4vw, 2.75rem);
+  left: var(--exp-stem-x);
+  border-left: 3px dotted var(--exp-ink);
+  transform: translateX(-50%);
+}
+
+html:not(.js) .exp-row::after {
+  opacity: 1;
+  transform: translate(-50%, -50%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .exp-row::after {
+    transition: none;
+  }
 }
 
 .exp-row__year {
@@ -1224,7 +1284,8 @@ svg.sketchpad__art {
   }
 
   .exp-row::before,
-  .exp-row::after {
+  .exp-row::after,
+  .exp-row svg.exp-row__stem {
     display: none;
   }
 }
