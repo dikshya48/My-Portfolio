@@ -5,8 +5,11 @@
  *    follows the cursor's movement (WebGL warp of the artwork).
  *  - Scrolling zooms into the laptop, whose screen holds a live copy of the
  *    first page (nav + hero). The visitor drives it: about three scrolls, each
- *    worth at most a third of the way. When the zoom lands, the intro is removed
- *    for good and the visitor is left on the real first page.
+ *    worth at most a third of the way; pinching zooms it directly; a click, a
+ *    tap or Enter plays it through; and after three seconds of nothing it
+ *    plays through by itself.
+ *    When the zoom lands, the intro is removed for good and the visitor is left
+ *    on the real first page.
  */
 
 (function () {
@@ -63,6 +66,8 @@
   const STEPS = 3;        /* scrolls needed to reach the first page */
   const STEP_WHEEL = 170; /* wheel distance that uses up one scroll's share */
   const STEP_TOUCH = 140; /* finger travel that uses up one swipe's share */
+  const PINCH_WHEEL = 110; /* trackpad pinch distance for the whole zoom */
+  const PINCH_TOUCH = 260; /* px two fingers must spread for the whole zoom */
 
   let done = false;
 
@@ -145,11 +150,35 @@
     targetP = clamp01(gestureFrom + moved);
   }
 
+  /* pinching is direct: the zoom follows the fingers, with no per-gesture cap */
+  function advanceFree(delta) {
+    targetP = clamp01(targetP + delta);
+    gestureFrom = targetP;
+  }
+
+  /* a click, a tap or the Enter key: the zoom plays through on its own */
+  let autoplay = false;
+  function enter() {
+    if (done) return;
+    autoplay = true;
+    targetP = 1;
+  }
+
   function onWheel(e) {
     e.preventDefault();
     const now = performance.now();
     const unit = e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? vh : 1;
     const dy = e.deltaY * unit;
+
+    /* trackpad pinch (and ctrl + wheel) arrives as a wheel event with ctrlKey:
+       pinching out zooms into the laptop, pinching in backs out */
+    touched();
+    if (e.ctrlKey) {
+      autoplay = false;
+      advanceFree(-dy / PINCH_WHEEL);
+      return;
+    }
+    autoplay = false;
     const size = Math.abs(dy);
 
     /* a new gesture: a pause, or a fresh push arriving in the middle of the
@@ -164,23 +193,63 @@
   }
 
   let touchY = null;
+  let pinchGap = null; /* distance between two fingers */
+  const fingerGap = (e) =>
+    Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+
   function onTouchStart(e) {
     touchY = e.touches[0].clientY;
+    pinchGap = e.touches.length > 1 ? fingerGap(e) : null;
     gestureFrom = targetP;
   }
   function onTouchMove(e) {
     if (e.cancelable) e.preventDefault();
-    if (touchY === null) return;
+    autoplay = false;
+    touched();
+    if (e.touches.length > 1) {
+      /* two fingers spreading apart zoom in */
+      const gap = fingerGap(e);
+      if (pinchGap !== null) advanceFree((gap - pinchGap) / PINCH_TOUCH);
+      pinchGap = gap;
+      touchY = null;
+      return;
+    }
+    pinchGap = null;
+    if (touchY === null) {
+      touchY = e.touches[0].clientY;
+      return;
+    }
     const y = e.touches[0].clientY;
     advance((touchY - y) / (STEP_TOUCH * STEPS));
     touchY = y;
   }
 
+  /* Safari reports a trackpad pinch through its own gesture events */
+  let gestureScale = 1;
+  function onGestureStart(e) {
+    e.preventDefault();
+    gestureScale = 1;
+  }
+  function onGestureChange(e) {
+    e.preventDefault();
+    autoplay = false;
+    advanceFree((e.scale - gestureScale) * 0.9);
+    gestureScale = e.scale;
+  }
+
   function onKey(e) {
-    const forward = ["ArrowDown", "PageDown", " ", "Enter"].includes(e.key);
-    const back = ["ArrowUp", "PageUp"].includes(e.key);
+    if (e.metaKey || e.ctrlKey || e.altKey) return; /* leave browser shortcuts alone */
+    if (e.key === "Enter") {
+      e.preventDefault();
+      enter();
+      return;
+    }
+    const forward = ["ArrowDown", "PageDown", " ", "+", "="].includes(e.key);
+    const back = ["ArrowUp", "PageUp", "-"].includes(e.key);
     if (!forward && !back) return;
     e.preventDefault();
+    autoplay = false;
+    touched();
     gestureFrom = targetP;
     advance((forward ? 1 : -1) / STEPS);
   }
@@ -197,6 +266,20 @@
       "translate(" + shiftX * t + "px, " + shiftY * t + "px) scale(" + scale + ")";
   }
 
+  /* ================= Opening by itself ================= */
+  /* Whatever the visitor does, they get in: scrolling, pinching, a click or a
+     tap all work, and if they do nothing for a few seconds the zoom simply
+     plays through on its own. */
+  const AUTO_AFTER = 3000;    /* ms without scrolling before it opens by itself */
+  let restSince = 0;          /* when the visitor last scrolled / pinched / pressed a key */
+
+  const touched = () => { restSince = performance.now(); };
+
+  function stepAuto(now) {
+    if (!restSince) restSince = now;
+    if (!autoplay && now - restSince > AUTO_AFTER) enter();
+  }
+
   /* The zoom has landed on the real page: drop the intro for good, so the
      portfolio now starts at the top and scrolling up never brings it back. */
   function finish() {
@@ -210,6 +293,9 @@
     window.removeEventListener("touchstart", onTouchStart);
     window.removeEventListener("touchmove", onTouchMove);
     window.removeEventListener("keydown", onKey);
+    window.removeEventListener("gesturestart", onGestureStart);
+    window.removeEventListener("gesturechange", onGestureChange);
+    intro.removeEventListener("click", enter);
     window.removeEventListener("scroll", pinToTop);
     window.removeEventListener("resize", relayout);
     window.removeEventListener("load", relayout);
@@ -448,7 +534,7 @@
     windTips = follow(windTips, HAIR.tips);
   }
 
-  function stepHead(now, dt) {
+  function stepHead(now, dt, zoomP) {
     if (!gl) return;
     stepHair(dt);
     let tx = 0, ty = 0;
@@ -470,7 +556,7 @@
     look.x += (tx - look.x) * k;
     look.y += (ty - look.y) * k;
 
-    const t = Math.min(1, shownP / 0.3);
+    const t = Math.min(1, zoomP / 0.3);
     drawHead(now, 1 - t * t * (3 - 2 * t));
   }
 
@@ -486,7 +572,7 @@
 
     /* ease toward where the visitor scrolled; the last stretch into the page
        runs faster so the landing is prompt */
-    shownP += (targetP - shownP) * glide(dt, targetP >= 1 ? 60 : 85);
+    shownP += (targetP - shownP) * glide(dt, autoplay ? 230 : targetP >= 1 ? 60 : 85);
     if (Math.abs(targetP - shownP) < 0.0004) shownP = targetP;
 
     if (targetP >= 1 && shownP > 0.996) {
@@ -494,8 +580,9 @@
       return;
     }
 
+    stepAuto(now);
     drawZoom(shownP);
-    stepHead(now, dt);
+    stepHead(now, dt, shownP);
     requestAnimationFrame(frame);
   }
 
@@ -513,6 +600,9 @@
   window.addEventListener("touchstart", onTouchStart, { passive: true });
   window.addEventListener("touchmove", onTouchMove, { passive: false });
   window.addEventListener("keydown", onKey);
+  window.addEventListener("gesturestart", onGestureStart, { passive: false });
+  window.addEventListener("gesturechange", onGestureChange, { passive: false });
+  intro.addEventListener("click", enter);
   window.addEventListener("scroll", pinToTop, { passive: true });
   window.addEventListener("resize", relayout);
   window.addEventListener("load", relayout);

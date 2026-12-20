@@ -113,6 +113,36 @@ html.js.intro-over .intro {
   position: relative;
 }
 
+/* a click or tap anywhere opens the page */
+html.js .intro {
+  cursor: pointer;
+}
+
+/* for keyboard and screen-reader users: an Enter button that only shows on focus */
+.intro__enter {
+  position: absolute;
+  left: 50%;
+  bottom: 20px;
+  z-index: 3;
+  padding: 0.7em 1.2em;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(24, 19, 13, 0.92);
+  color: #f4ecdf;
+  font: 600 0.8125rem/1 var(--font-body, system-ui, sans-serif);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  transform: translateX(-50%);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.intro__enter:focus-visible {
+  opacity: 1;
+  outline: 2px solid #f4ecdf;
+  outline-offset: 3px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .intro__stage {
     animation: none;
